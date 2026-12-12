@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { processService } from "@/api/services/process.service";
 import { queueAudit } from "@/api/services/audit.service";
 import { toApiError, toUnreachableError } from "@/lib/error-code";
-import { clearDisabledValues, createDefaultValues } from "@/lib/process-fields";
+import { clearDisabledValues, createDefaultValues, applyScheduleAutostart } from "@/lib/process-fields";
 import { useDashboardStore } from "@/stores/dashboard.store";
 import type { ApiError, ApiResponse } from "@/types/api";
 import type { LoadStatus } from "@/types/dashboard";
@@ -106,17 +106,29 @@ export const useProcessStore = create<ProcessState>()((set, get) => ({
     selectServer: (server) => set({ server }),
 
     selectTemplate: (template) =>
-        set((state) => ({
-            template,
-            ...clearDisabledState(
-                applyTemplate(template, state.values, state.dirtyKeys),
-                state.dirtyKeys,
-            ),
-            status: "idle",
-            requestError: null,
-            issues: [],
-            started: null,
-        })),
+        set((state) => {
+            const templatePayload = templateValues(template);
+            // A template that spells out autostart keeps that choice; a
+            // template with only a cron defaults to an idle registration.
+            const explicitKeys = new Set([
+                ...state.dirtyKeys,
+                ...Object.keys(templatePayload),
+            ]);
+            return {
+                template,
+                ...clearDisabledState(
+                    applyScheduleAutostart(
+                        applyTemplate(template, state.values, state.dirtyKeys),
+                        explicitKeys,
+                    ),
+                    state.dirtyKeys,
+                ),
+                status: "idle",
+                requestError: null,
+                issues: [],
+                started: null,
+            };
+        }),
 
     setValue: (key, value) =>
         set((state) => {
@@ -127,7 +139,10 @@ export const useProcessStore = create<ProcessState>()((set, get) => ({
             const dirtyKeys = new Set(state.dirtyKeys);
             dirtyKeys.add(key);
 
-            return clearDisabledState(seedDefaults(draft), dirtyKeys);
+            return clearDisabledState(
+                applyScheduleAutostart(seedDefaults(draft), dirtyKeys),
+                dirtyKeys,
+            );
         }),
 
     // Submits a payload the page already validated and built. On success the
@@ -183,12 +198,20 @@ export const useProcessStore = create<ProcessState>()((set, get) => ({
     // the server and template choices so another process can be registered
     // right away.
     reset: () =>
-        set((state) => ({
-            values: clearDisabledValues(seedDefaults(templateValues(state.template))),
-            dirtyKeys: new Set<string>(),
-            status: "idle",
-            requestError: null,
-            issues: [],
-            started: null,
-        })),
+        set((state) => {
+            const templatePayload = templateValues(state.template);
+            return {
+                values: clearDisabledValues(
+                    applyScheduleAutostart(
+                        seedDefaults(templatePayload),
+                        new Set(Object.keys(templatePayload)),
+                    ),
+                ),
+                dirtyKeys: new Set<string>(),
+                status: "idle",
+                requestError: null,
+                issues: [],
+                started: null,
+            };
+        }),
 }));
