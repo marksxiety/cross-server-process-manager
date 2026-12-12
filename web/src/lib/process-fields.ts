@@ -46,6 +46,11 @@ export interface ProcessFieldSpec {
     defaultValue?: string | number | boolean;
     /** Enables the field only when another field holds one of these values. */
     enabledWhen?: { key: string; oneOf: readonly (string | number | boolean)[] };
+    /**
+     * Render this field and the next catalog field together in one outer grid
+     * cell, as a two-column inner grid. Used for closely related toggles.
+     */
+    pairWithNext?: boolean;
 }
 
 export const ADVANCED_GROUPS: readonly {
@@ -57,13 +62,13 @@ export const ADVANCED_GROUPS: readonly {
         id: "restart",
         label: "Restart policy",
         description:
-            "Controls how the process recovers when it crashes or exits unexpectedly. Set whether it restarts automatically, how many retries are allowed, and how long to wait between attempts, so a brief failure doesn't leave the service down.",
+            "Controls how the process recovers when it crashes or exits unexpectedly, and whether it starts as soon as it is registered. Set whether it restarts automatically, how many retries are allowed, and how long to wait between attempts, so a brief failure doesn't leave the service down.",
     },
     {
         id: "schedule",
         label: "Schedule",
         description:
-            "Runs the process at set times instead of keeping it running all the time. Times are set with a cron expression (for example, every day at 2:00 AM). Used for recurring jobs like reports, backups, and data syncs.",
+            "Runs the process at set times, either instead of keeping it running or as a periodic restart. Times are set with a cron expression (for example, every day at 2:00 AM). Disable Autostart to register the job idle and let the first run happen at the next scheduled time.",
     },
     {
         id: "resources",
@@ -158,6 +163,17 @@ export const PROCESS_FIELDS: readonly ProcessFieldSpec[] = [
         advancedGroup: "restart",
         type: "boolean",
         defaultValue: true,
+        pairWithNext: true,
+        hint: "Enable it to restart the process automatically whenever it crashes or exits.",
+    },
+    {
+        key: "autostart",
+        label: "Autostart",
+        group: "advanced",
+        advancedGroup: "restart",
+        type: "boolean",
+        defaultValue: true,
+        hint: "Enable it to start the process as soon as it is registered.",
     },
     {
         key: "max_restarts",
@@ -200,8 +216,7 @@ export const PROCESS_FIELDS: readonly ProcessFieldSpec[] = [
         advancedGroup: "schedule",
         type: "string",
         placeholder: "*/5 * * * *",
-        hint: "With autorestart off, this runs the process as a scheduled job.",
-        enabledWhen: { key: "autorestart", oneOf: [false] },
+        hint: "Restarts the process on this schedule. Disable Autostart to register the job idle; it first runs at the next scheduled time.",
     },
 
     // Advanced — group 3: resources & shutdown
@@ -327,6 +342,33 @@ export function advancedGroupFields(group: AdvancedGroupId): ProcessFieldSpec[] 
     );
 }
 
+export interface FieldLayoutItem {
+    /** One field, or two fields paired into the same outer grid cell. */
+    fields: ProcessFieldSpec[];
+}
+
+/**
+ * Collapses a catalog slice into form layout items. A field marked
+ * `pairWithNext` shares its outer grid cell with the following field, which is
+ * rendered as a two-column inner grid; everything else stays one field per cell.
+ */
+export function groupFieldsForLayout(
+    fields: readonly ProcessFieldSpec[],
+): FieldLayoutItem[] {
+    const items: FieldLayoutItem[] = [];
+    for (let index = 0; index < fields.length; index += 1) {
+        const field = fields[index];
+        const next = fields[index + 1];
+        if (field.pairWithNext === true && next !== undefined) {
+            items.push({ fields: [field, next] });
+            index += 1;
+        } else {
+            items.push({ fields: [field] });
+        }
+    }
+    return items;
+}
+
 /** Keys that need the full row width even though their type is narrow. */
 const WIDE_FIELD_KEYS = new Set(["cwd", "interpreter", "script", "cron_restart"]);
 
@@ -349,6 +391,22 @@ export function createDefaultValues(): Record<string, unknown> {
         if (field.defaultValue !== undefined) defaults[field.key] = field.defaultValue;
     }
     return defaults;
+}
+
+/**
+ * Scheduled jobs are registered idle by default: a cron expression flips
+ * Autostart off unless the value was set explicitly (by the user or a
+ * template). Clearing the schedule restores the normal "start immediately"
+ * default. `explicitKeys` are the keys whose values must not be overwritten.
+ */
+export function applyScheduleAutostart(
+    values: Record<string, unknown>,
+    explicitKeys: ReadonlySet<string>,
+): Record<string, unknown> {
+    if (explicitKeys.has("autostart")) return values;
+    const cron = values.cron_restart;
+    const hasCron = typeof cron === "string" && cron.trim() !== "";
+    return { ...values, autostart: !hasCron };
 }
 
 /** A field outside the catalog (possible only via direct API writes). */
