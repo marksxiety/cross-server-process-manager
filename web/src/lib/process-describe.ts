@@ -88,6 +88,8 @@ function toDescribeDetails(value: unknown): ProcessDescribeDetails {
 
   const entireLogPath = toOptionalString(value.entire_log_path)
   if (entireLogPath !== undefined) details.entire_log_path = entireLogPath
+  const autostart = toOptionalBoolean(value.autostart)
+  if (autostart !== undefined) details.autostart = autostart
   const cronRestart = toOptionalString(value.cron_restart)
   if (cronRestart !== undefined) details.cron_restart = cronRestart
   const maxMemoryRestart = toOptionalDuration(value.max_memory_restart)
