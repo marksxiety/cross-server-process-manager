@@ -47,6 +47,7 @@ describe('normalizeProcessDescribe', () => {
         node_version: '26.3.0',
         node_env: 'production',
         created_at: '2026-09-18T01:57:40.062Z',
+        autostart: false,
         entire_log_path: 'C:\\logs\\combined.log',
         cron_restart: '*/5 * * * *',
         max_memory_restart: '500M',
@@ -95,6 +96,7 @@ describe('normalizeProcessDescribe', () => {
         min_uptime: true,
         ignore_watch: ['logs', 7],
         windowsHide: 'true',
+        autostart: 'false',
         kill_timeout: 1600,
       },
       metrics: {},
@@ -104,6 +106,7 @@ describe('normalizeProcessDescribe', () => {
     expect(result?.describe.min_uptime).toBeUndefined()
     expect(result?.describe.ignore_watch).toEqual(['logs'])
     expect(result?.describe.windowsHide).toBeUndefined()
+    expect(result?.describe.autostart).toBeUndefined()
     expect(result?.describe.kill_timeout).toBe(1600)
   })
 
