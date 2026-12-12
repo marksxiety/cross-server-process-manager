@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react'
-import { ChevronDown, Plus, X } from 'lucide-react'
+import { ChevronDown, Info, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -15,6 +15,14 @@ import {
 } from '@/components/ui/collapsible'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { Separator } from '@/components/ui/separator'
 import {
   Select,
@@ -24,13 +32,23 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { describeCron } from '@/lib/cron-description'
 import {
   ADVANCED_GROUPS,
   advancedFields,
   advancedGroupFields,
   basicFields,
+  groupFieldsForLayout,
   isFieldEnabled,
+  type FieldLayoutItem,
 } from '@/lib/process-fields'
 import { cn } from '@/lib/utils'
 import { isWideField, type ProcessFieldSpec } from '@/lib/process-fields'
@@ -45,6 +63,97 @@ interface ProcessFormProps {
 
 function typeTag(spec: ProcessFieldSpec): string {
   return spec.type.toUpperCase()
+}
+
+/** Cron syntax reference shown behind the Schedule field's info icon. */
+const CRON_FIELD_REFERENCE = [
+  { field: 'minute', values: '0–59', example: '*/5' },
+  { field: 'hour', values: '0–23', example: '2' },
+  { field: 'day of month', values: '1–31', example: '*' },
+  { field: 'month', values: '1–12', example: '*' },
+  { field: 'day of week', values: '0–6 (Sunday = 0)', example: '*' },
+] as const
+
+function CronFieldsHelp() {
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            type='button'
+            variant='ghost'
+            size='icon-xs'
+            className='-my-1 size-5 text-muted-foreground hover:text-foreground'
+            aria-label='Cron schedule field reference'
+            title='Cron schedule field reference'
+          />
+        }
+      >
+        <Info className='size-3.5' strokeWidth={2} />
+      </PopoverTrigger>
+      <PopoverContent
+        align='start'
+        className='w-88 max-w-[calc(100vw-2rem)] gap-0 p-3'
+      >
+        <PopoverHeader className='gap-0.5'>
+          <PopoverTitle className='text-xs font-medium tracking-tight'>
+            Cron schedule fields
+          </PopoverTitle>
+          <PopoverDescription className='text-[11px] text-pretty'>
+            Five fields, left to right:
+          </PopoverDescription>
+        </PopoverHeader>
+
+        <Table containerClassName='overflow-visible' className='mt-2 text-[11px]'>
+          <TableHeader>
+            <TableRow className='border-border/60 hover:bg-transparent'>
+              <TableHead className='h-auto px-0 pt-0 pb-1.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase'>
+                Field
+              </TableHead>
+              <TableHead className='h-auto px-2 pt-0 pb-1.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase'>
+                Values
+              </TableHead>
+              <TableHead className='h-auto px-0 pt-0 pb-1.5 text-right text-[10px] font-medium tracking-wider text-muted-foreground uppercase'>
+                e.g.
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {CRON_FIELD_REFERENCE.map((row) => (
+              <TableRow key={row.field} className='border-border/60 hover:bg-muted/40'>
+                <TableCell className='px-0 py-1.5 whitespace-normal'>
+                  {row.field}
+                </TableCell>
+                <TableCell className='px-2 py-1.5 whitespace-normal text-muted-foreground'>
+                  {row.values}
+                </TableCell>
+                <TableCell className='px-0 py-1.5 text-right'>
+                  <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-border/60'>
+                    {row.example}
+                  </code>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+
+        <p className='mt-2 text-[11px] text-muted-foreground'>
+          <code className='rounded bg-muted px-1 py-0.5 font-mono text-[10px] ring-1 ring-border/60'>
+            *
+          </code>{' '}
+          matches every value in that field — every minute, every hour, every day.
+        </p>
+
+        <p className='mt-2 flex flex-wrap items-center gap-1.5 rounded-lg bg-muted/60 px-2.5 py-2 text-[11px] text-muted-foreground ring-1 ring-border/50'>
+          <code className='font-mono text-foreground/80'>0 2 * * *</code>
+          <span aria-hidden='true' className='text-muted-foreground/50'>
+            →
+          </span>
+          <span className='text-pretty'>runs daily at 2:00 AM</span>
+        </p>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -444,7 +553,7 @@ function ProcessField({
   const labelId = `${fieldId}-label`
   const isGrouped = spec.type === 'object'
   const disabled = !isFieldEnabled(spec, values)
-  const showHint = spec.hint !== undefined && (spec.enabledWhen === undefined || disabled)
+  const hintVisible = spec.hint !== undefined && (spec.enabledWhen === undefined || disabled)
   const invalid = !!error
   // Cron expressions get an inline translation beside the input ("Every 5
   // minutes", "At 10:00 AM, only on Sunday and Saturday").
@@ -453,23 +562,27 @@ function ProcessField({
   return (
     <Field data-disabled={disabled}>
       <div className='flex items-center justify-between gap-2'>
-        <FieldLabel
-          id={labelId}
-          htmlFor={isGrouped ? undefined : fieldId}
-          className='text-muted-foreground'
-        >
-          {spec.label}
-          {spec.required && <span className='text-destructive'>*</span>}
-        </FieldLabel>
+        <span className='flex min-w-0 items-center gap-1'>
+          <FieldLabel
+            id={labelId}
+            htmlFor={isGrouped ? undefined : fieldId}
+            className='text-muted-foreground'
+          >
+            {spec.label}
+            {spec.required && <span className='text-destructive'>*</span>}
+          </FieldLabel>
+          {spec.key === 'cron_restart' && <CronFieldsHelp />}
+        </span>
         <span className='text-[10px] tracking-wide text-muted-foreground uppercase'>
           {typeTag(spec)}
         </span>
       </div>
       {cron ? (
-        // The field spans both grid columns: the input and its translation
-        // each take one column (same gap as the surrounding form grid).
-        <div className='flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4'>
-          <div className='min-w-0 flex-1'>
+        // The field spans both form columns: the input and its translation
+        // each take one column. The grid keeps both columns reserved, so the
+        // input does not resize when the translation appears.
+        <div className='grid gap-2 sm:grid-cols-2 sm:items-center sm:gap-4'>
+          <div className='min-w-0'>
             <FieldControl
               id={fieldId}
               labelledBy={labelId}
@@ -483,7 +596,7 @@ function ProcessField({
           {cron.status !== 'empty' && (
             <p
               className={cn(
-                'min-w-0 flex-1 wrap-break-words text-[11px]',
+                'min-w-0 wrap-break-words text-[11px]',
                 cron.status === 'invalid' ? 'text-destructive' : 'text-muted-foreground',
               )}
             >
@@ -502,7 +615,7 @@ function ProcessField({
           onChange={onChange}
         />
       )}
-      {showHint && <p className='text-[11px] text-muted-foreground'>{spec.hint}</p>}
+      {hintVisible && <p className='text-[11px] text-muted-foreground'>{spec.hint}</p>}
       <FieldError errors={[error ? { message: error } : undefined]} />
     </Field>
   )
@@ -534,6 +647,24 @@ export function ProcessForm({ values, errors = {}, onChange }: ProcessFormProps)
     </div>
   )
 
+  // A paired group (e.g. Auto Restart + Autostart) shares one outer grid cell
+  // and splits it into a two-column inner grid. Each field keeps its own hint
+  // under its control, so the copy cannot be read as describing both.
+  const renderLayoutItem = (item: FieldLayoutItem) => {
+    if (item.fields.length === 1) return renderField(item.fields[0])
+
+    const [first, second] = item.fields
+    const spansTwo = item.fields.some(isWideField)
+    return (
+      <div key={first.key} className={cn(spansTwo && 'sm:col-span-2')}>
+        <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
+          {renderField(first)}
+          {renderField(second)}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className='space-y-4'>
       <Card>
@@ -545,7 +676,7 @@ export function ProcessForm({ values, errors = {}, onChange }: ProcessFormProps)
         </CardHeader>
         <CardContent>
           <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
-            {basicFields().map(renderField)}
+            {groupFieldsForLayout(basicFields()).map(renderLayoutItem)}
           </div>
         </CardContent>
       </Card>
@@ -592,7 +723,7 @@ export function ProcessForm({ values, errors = {}, onChange }: ProcessFormProps)
                     <p className='text-xs text-muted-foreground'>{group.description}</p>
                   </div>
                   <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
-                    {advancedGroupFields(group.id).map(renderField)}
+                    {groupFieldsForLayout(advancedGroupFields(group.id)).map(renderLayoutItem)}
                   </div>
                 </div>
               ))}
