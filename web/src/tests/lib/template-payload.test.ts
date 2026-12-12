@@ -6,6 +6,7 @@ describe('buildTemplatePayload', () => {
   it('turns the seeded defaults into the full payload the form shows', () => {
     expect(buildTemplatePayload(createDefaultValues())).toEqual({
       autorestart: true,
+      autostart: true,
       max_restarts: 5,
       min_uptime: 1000,
       restart_delay: 0,
@@ -14,6 +15,10 @@ describe('buildTemplatePayload', () => {
       windowsHide: true,
       exec_mode: 'fork',
     })
+  })
+
+  it('carries an explicit idle registration through unchanged', () => {
+    expect(buildTemplatePayload({ autostart: false })).toEqual({ autostart: false })
   })
 
   it('coerces each value according to the master field list', () => {
@@ -69,13 +74,14 @@ describe('buildTemplatePayload', () => {
   })
 
   it('skips fields disabled by their enabling rule', () => {
+    // max_restarts depends on autorestart; the schedule is independent.
     expect(
       buildTemplatePayload({
-        autorestart: true,
+        autorestart: false,
         max_restarts: 5,
         cron_restart: '*/5 * * * *',
       }),
-    ).toEqual({ autorestart: true, max_restarts: 5 })
+    ).toEqual({ autorestart: false, cron_restart: '*/5 * * * *' })
 
     expect(buildTemplatePayload({ exec_mode: 'fork', instances: 4 })).toEqual({
       exec_mode: 'fork',
