@@ -74,6 +74,7 @@ export interface StartProcessPayload {
     exec_mode?: "fork" | "cluster";
     instances?: number | "max";
     autorestart?: boolean;
+    autostart?: boolean;
     max_restarts?: number;
     min_uptime?: string | number;
     restart_delay?: number | string;
@@ -140,6 +141,8 @@ export interface ProcessDescribeDetails {
     node_version: string | null;
     node_env: string | null;
     created_at: string | null;
+    /** Requested at registration; false means the process was added idle. */
+    autostart?: boolean;
     entire_log_path?: string;
     cron_restart?: string;
     max_memory_restart?: number | string;
