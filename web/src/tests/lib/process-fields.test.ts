@@ -5,10 +5,12 @@ import {
   PROCESS_FIELDS,
   REQUIRED_FIELD_KEYS,
   advancedGroupFields,
+  applyScheduleAutostart,
   basicFields,
   catalogField,
   clearDisabledValues,
   createDefaultValues,
+  groupFieldsForLayout,
   isFieldEnabled,
   isWideField,
   validateRegisterValues,
@@ -54,6 +56,7 @@ describe('process field catalog', () => {
 
     expect(advancedGroupFields('restart').map((field) => field.key)).toEqual([
       'autorestart',
+      'autostart',
       'max_restarts',
       'min_uptime',
       'restart_delay',
@@ -72,6 +75,15 @@ describe('process field catalog', () => {
     const fields = PROCESS_FIELDS.map((field) => `${field.placeholder ?? ''} ${field.hint ?? ''}`).join(' ')
     expect(fields).not.toMatch(/NODE_ENV|--env-file|--port|node\.exe|index\.js/i)
     expect(catalogField('interpreter')?.placeholder).toBe('C:/path/to/interpreter or none')
+  })
+
+  it('describes Auto Restart and Autostart with their own hint', () => {
+    const autoRestart = catalogField('autorestart')?.hint
+    const autostart = catalogField('autostart')?.hint
+
+    expect(autoRestart).toBeTruthy()
+    expect(autostart).toBeTruthy()
+    expect(autoRestart).not.toBe(autostart)
   })
 
   it('exposes the catalog types', () => {
@@ -115,11 +127,12 @@ describe('process field catalog', () => {
     const restartDelay = catalogField('restart_delay')!
     const cronRestart = catalogField('cron_restart')!
 
-    // autorestart defaults to on: restart tuning is enabled, cron is not.
+    // autorestart defaults to on: restart tuning is enabled. The schedule is
+    // independent of autorestart and always available.
     expect(isFieldEnabled(maxRestarts, {})).toBe(true)
     expect(isFieldEnabled(minUptime, {})).toBe(true)
     expect(isFieldEnabled(restartDelay, {})).toBe(true)
-    expect(isFieldEnabled(cronRestart, {})).toBe(false)
+    expect(isFieldEnabled(cronRestart, {})).toBe(true)
 
     expect(isFieldEnabled(maxRestarts, { autorestart: false })).toBe(false)
     expect(isFieldEnabled(minUptime, { autorestart: false })).toBe(false)
@@ -128,10 +141,44 @@ describe('process field catalog', () => {
   })
 })
 
+describe('groupFieldsForLayout', () => {
+  it('pairs Auto Restart and Autostart into one outer cell', () => {
+    const items = groupFieldsForLayout(advancedGroupFields('restart'))
+
+    expect(items.map((item) => item.fields.map((field) => field.key))).toEqual([
+      ['autorestart', 'autostart'],
+      ['max_restarts'],
+      ['min_uptime'],
+      ['restart_delay'],
+    ])
+  })
+
+  it('leaves a group without pairs as one field per cell', () => {
+    const items = groupFieldsForLayout(basicFields())
+
+    expect(items.every((item) => item.fields.length === 1)).toBe(true)
+    expect(items.map((item) => item.fields[0].key)).toEqual(
+      basicFields().map((field) => field.key),
+    )
+  })
+
+  it('ignores a pair on the last field', () => {
+    const fields = [
+      catalogField('name')!,
+      { ...catalogField('script')!, pairWithNext: true },
+    ]
+
+    expect(
+      groupFieldsForLayout(fields).map((item) => item.fields.map((field) => field.key)),
+    ).toEqual([['name'], ['script']])
+  })
+})
+
 describe('createDefaultValues', () => {
   it('seeds every real default so the form, preview and PM2 agree', () => {
     expect(createDefaultValues()).toEqual({
       autorestart: true,
+      autostart: true,
       // Deliberately 5; PM2's own runtime default is 16.
       max_restarts: 5,
       min_uptime: 1000,
@@ -155,7 +202,9 @@ describe('clearDisabledValues', () => {
 
   it('treats an untouched toggle as its default', () => {
     expect(clearDisabledValues({ max_restarts: 5 })).toEqual({ max_restarts: 5 })
-    expect(clearDisabledValues({ cron_restart: '*/5 * * * *' })).toEqual({})
+    expect(clearDisabledValues({ cron_restart: '*/5 * * * *' })).toEqual({
+      cron_restart: '*/5 * * * *',
+    })
   })
 
   it('keeps enabled values and unknown keys', () => {
@@ -170,6 +219,29 @@ describe('clearDisabledValues', () => {
     const values = { autorestart: false, max_restarts: 5 }
     clearDisabledValues(values)
     expect(values).toEqual({ autorestart: false, max_restarts: 5 })
+  })
+})
+
+describe('applyScheduleAutostart', () => {
+  it('registers a scheduled job idle by default', () => {
+    expect(applyScheduleAutostart({ cron_restart: '*/5 * * * *' }, new Set())).toEqual({
+      cron_restart: '*/5 * * * *',
+      autostart: false,
+    })
+  })
+
+  it('starts immediately when there is no schedule', () => {
+    expect(applyScheduleAutostart({ cron_restart: '' }, new Set())).toEqual({
+      cron_restart: '',
+      autostart: true,
+    })
+    expect(applyScheduleAutostart({}, new Set())).toEqual({ autostart: true })
+  })
+
+  it('never overrides a value the user set by hand', () => {
+    expect(
+      applyScheduleAutostart({ cron_restart: '*/5 * * * *', autostart: true }, new Set(['autostart'])),
+    ).toEqual({ cron_restart: '*/5 * * * *', autostart: true })
   })
 })
 
@@ -232,7 +304,7 @@ describe('validateRegisterValues', () => {
     )
   })
 
-  it('rejects an unrecognized cron expression when the schedule field is enabled', () => {
+  it('rejects an unrecognized cron expression regardless of autorestart', () => {
     const base = {
       name: 'app',
       cwd: 'C:/app',
@@ -245,8 +317,9 @@ describe('validateRegisterValues', () => {
     expect(validateRegisterValues({ ...base, cron_restart: 'not-a-cron' }).cron_restart).toBe(
       'Unrecognized cron expression',
     )
-    // Empty is allowed, and the field is skipped while autorestart disables it.
+    // Empty is allowed.
     expect(validateRegisterValues({ ...base })).toEqual({})
+    // The schedule no longer depends on autorestart.
     expect(
       validateRegisterValues({
         name: 'app',
@@ -255,8 +328,8 @@ describe('validateRegisterValues', () => {
         script: 'app.exe',
         autorestart: true,
         cron_restart: 'not-a-cron',
-      }),
-    ).toEqual({})
+      }).cron_restart,
+    ).toBe('Unrecognized cron expression')
   })
 
   it('rejects non-string env values', () => {
