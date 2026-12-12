@@ -34,6 +34,7 @@ describe('process store defaults', () => {
     expect(useProcessStore.getState().values).toEqual(clearDisabledValues(createDefaultValues()))
     expect(useProcessStore.getState().values).toMatchObject({
       autorestart: true,
+      autostart: true,
       max_restarts: 5,
       min_uptime: 1000,
       restart_delay: 0,
@@ -82,6 +83,7 @@ describe('process store disabled-value clearing', () => {
     const { values, dirtyKeys } = useProcessStore.getState()
     expect(values).toEqual({
       autorestart: false,
+      autostart: true,
       kill_timeout: 1600,
       watch: false,
       windowsHide: true,
@@ -91,15 +93,48 @@ describe('process store disabled-value clearing', () => {
     expect(dirtyKeys.has('autorestart')).toBe(true)
   })
 
-  it('drops conflicting values when a template is selected', () => {
+  it('keeps a cron schedule and registers the job idle when a template is selected', () => {
     useProcessStore
       .getState()
       .selectTemplate(templateWith({ autorestart: true, cron_restart: '*/5 * * * *' }))
 
     const { values } = useProcessStore.getState()
-    expect(values.cron_restart).toBeUndefined()
+    expect(values.cron_restart).toBe('*/5 * * * *')
     expect(values.autorestart).toBe(true)
+    expect(values.autostart).toBe(false)
     expect(values.max_restarts).toBe(5)
+  })
+
+  it('registers a job idle when the user enters a cron expression', () => {
+    const { setValue } = useProcessStore.getState()
+
+    setValue('cron_restart', '*/5 * * * *')
+    expect(useProcessStore.getState().values.autostart).toBe(false)
+
+    setValue('cron_restart', '')
+    expect(useProcessStore.getState().values.autostart).toBe(true)
+  })
+
+  it('keeps an autostart choice that a template spells out', () => {
+    useProcessStore
+      .getState()
+      .selectTemplate(
+        templateWith({ cron_restart: '*/5 * * * *', autostart: true }),
+      )
+
+    expect(useProcessStore.getState().values.autostart).toBe(true)
+  })
+
+  it('keeps an explicit autostart choice when the schedule changes', () => {
+    const { setValue } = useProcessStore.getState()
+
+    setValue('autostart', false)
+    setValue('cron_restart', '*/5 * * * *')
+    expect(useProcessStore.getState().values.autostart).toBe(false)
+
+    setValue('autostart', true)
+    setValue('cron_restart', '')
+    expect(useProcessStore.getState().values.autostart).toBe(true)
   })
 
   it('lets a later template prefill a key whose value the rules cleared', () => {
