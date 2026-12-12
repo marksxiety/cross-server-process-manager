@@ -114,6 +114,7 @@ describe('resolveRegistrationField', () => {
       isDefault: true,
     })
     expect(resolve('autorestart', data)).toMatchObject({ value: true, isDefault: true })
+    expect(resolve('autostart', data)).toMatchObject({ value: true, isDefault: true })
     expect(resolve('watch', data)).toMatchObject({ value: false, isDefault: true })
     expect(resolve('windowsHide', data)).toMatchObject({ value: true, isDefault: true })
     expect(resolve('instances', data)).toMatchObject({ value: 1, isDefault: true })
@@ -146,12 +147,13 @@ describe('resolveRegistrationField', () => {
   test('does not flag values that differ from the runtime default', () => {
     const data = describePayload(
       { instances: 2 },
-      { max_restarts: 5, min_uptime: '10s', windowsHide: false },
+      { max_restarts: 5, min_uptime: '10s', windowsHide: false, autostart: false },
     )
 
     expect(resolve('max_restarts', data)).toMatchObject({ value: 5, isDefault: false })
     expect(resolve('min_uptime', data)).toMatchObject({ value: '10s', isDefault: false })
     expect(resolve('windowsHide', data)).toMatchObject({ value: false, isDefault: false })
+    expect(resolve('autostart', data)).toMatchObject({ value: false, isDefault: false })
     expect(resolve('instances', data)).toMatchObject({ value: 2, isDefault: false })
   })
 
@@ -181,6 +183,7 @@ describe('group helpers', () => {
     ])
     expect(advancedRegistrationFields('restart', data).map((field) => field.spec.key)).toEqual([
       'autorestart',
+      'autostart',
       'max_restarts',
       'min_uptime',
       'restart_delay',
