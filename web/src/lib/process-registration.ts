@@ -32,6 +32,7 @@ const REGISTRATION_MAPPINGS: Record<string, RegistrationMapping> = {
   args: { source: 'describe', key: 'script_args' },
 
   autorestart: { source: 'summary', key: 'autorestart', defaults: [true] },
+  autostart: { source: 'describe', key: 'autostart', defaults: [true] },
   max_restarts: { source: 'describe', key: 'max_restarts', defaults: [16] },
   min_uptime: { source: 'describe', key: 'min_uptime', defaults: [1000] },
   restart_delay: { source: 'describe', key: 'restart_delay', defaults: [0] },
